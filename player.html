@@ -17,6 +17,9 @@ video{display:block;width:100%;max-height:78vh;background:#000;aspect-ratio:16/9
 .bar{display:flex;gap:10px;padding:12px 14px}
 .btn{flex:1;min-height:48px;border:0;border-radius:12px;background:#e63946;color:#fff;font:700 16px inherit;font-family:inherit;cursor:pointer}
 .btn.alt{background:#1d4670}
+#cap{background:#2a9d8f}
+.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);background:rgba(20,30,45,.95);color:#fff;padding:12px 20px;border-radius:999px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}
+.toast.on{opacity:1}
 .list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:8px;padding:4px 14px calc(20px + env(safe-area-inset-bottom))}
 .list a{display:flex;align-items:center;gap:10px;color:#eaf1f8;text-decoration:none;background:#132233;border:1px solid #22364b;border-radius:12px;padding:10px 14px;min-height:52px}
 .list a.on{border-color:#e63946;background:#2a1a22}
@@ -28,7 +31,8 @@ video{display:block;width:100%;max-height:78vh;background:#000;aspect-ratio:16/9
 <div class="wrap">
  <div class="top"><a class="back" href="./">← 목록</a><h1 id="ttl">용평 웹캠</h1></div>
  <div class="stage"><video id="v" controls autoplay muted playsinline></video><div class="msg" id="msg">영상 불러오는 중…</div></div>
- <div class="bar"><button class="btn" id="fs">전체 화면</button><button class="btn alt" id="rl">다시 연결</button></div>
+ <div class="bar"><button class="btn" id="cap">캡처 저장</button><button class="btn" id="fs">전체 화면</button><button class="btn alt" id="rl">다시 연결</button></div>
+ <div class="toast" id="toast" role="status"></div>
  <p class="cap">모나용평 다른 카메라</p>
  <div class="list" id="list"></div>
 </div>
@@ -70,6 +74,27 @@ video{display:block;width:100%;max-height:78vh;background:#000;aspect-ratio:16/9
   const el=v;
   if(el.requestFullscreen) el.requestFullscreen().then(()=>{try{screen.orientation.lock('landscape').catch(()=>{})}catch(e){}}).catch(()=>{});
   else if(el.webkitEnterFullscreen) el.webkitEnterFullscreen();
+ };
+ const toast=t=>{const el=document.getElementById('toast');el.textContent=t;el.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>el.classList.remove('on'),2500)};
+ document.getElementById('cap').onclick=()=>{
+  if(!v.videoWidth){toast('영상이 나온 뒤에 눌러 주세요');return}
+  const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;
+  const g=c.getContext('2d');g.drawImage(v,0,0,c.width,c.height);
+  const d=new Date(),p=n=>String(n).padStart(2,'0');
+  const stamp=`${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  const fs=Math.round(c.height/30);g.font=`bold ${fs}px sans-serif`;g.textBaseline='bottom';
+  const label='모나용평 '+name+'  '+stamp, tw=g.measureText(label).width;
+  g.fillStyle='rgba(0,0,0,.5)';g.fillRect(0,c.height-fs*1.6,tw+fs*1.2,fs*1.6);
+  g.fillStyle='#fff';g.fillText(label,fs*.6,c.height-fs*.3);
+  try{
+   c.toBlob(b=>{
+    if(!b){toast('캡처에 실패했어요');return}
+    const fn=`용평_${name.replace(/[\/:*?"<>|\s]+/g,'_')}_${stamp.replace(/[ :]/g,'-')}.jpg`;
+    const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=fn;document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+    toast('캡처 저장됨 (다운로드 폴더)');
+   },'image/jpeg',0.92);
+  }catch(e){toast('이 브라우저에서는 캡처가 안 돼요')}
  };
  start();
 }
