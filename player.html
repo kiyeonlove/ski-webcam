@@ -11,8 +11,16 @@ html,body{height:100%;background:#000;color:#fff;font:16px/1.4 "Noto Sans KR",sy
 .top{display:flex;align-items:center;gap:12px;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;background:#0f2740}
 .back{color:#fff;text-decoration:none;font-size:15px;border:1px solid rgba(255,255,255,.5);border-radius:999px;padding:8px 14px;white-space:nowrap}
 h1{font-size:18px;font-weight:700;flex:1}
-.stage{position:relative;background:#000;flex:none}
-video{display:block;width:100%;max-height:78vh;background:#000;aspect-ratio:16/9;object-fit:contain}
+.stage{position:relative;background:#000;flex:none;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;aspect-ratio:16/9;max-height:78vh;width:100%}
+video{position:absolute;left:0;top:0;width:100%;height:100%;background:#000;object-fit:contain;transform-origin:0 0;will-change:transform}
+.stage.full,.stage:fullscreen{position:fixed;inset:0;max-height:none;aspect-ratio:auto;width:100vw;height:100vh;height:100dvh;z-index:50}
+.zui{position:absolute;right:10px;bottom:10px;display:flex;gap:8px;z-index:2}
+.zui button{min-width:46px;height:46px;padding:0 12px;border:0;border-radius:12px;background:rgba(10,20,35,.72);color:#fff;font:700 18px/1 inherit;font-family:inherit;cursor:pointer}
+.zui .fsonly{display:none}
+.stage.full .fsonly,.stage:fullscreen .fsonly{display:inline-block}
+.zl{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:rgba(10,20,35,.75);padding:6px 14px;border-radius:999px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:2}
+.zl.on{opacity:1}
+.hint{padding:0 14px;color:#9fb3c8;font-size:14px}
 .msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;font-size:16px;color:#cfe0f2;pointer-events:none}
 .bar{display:flex;gap:10px;padding:12px 14px}
 .btn{flex:1;min-height:48px;border:0;border-radius:12px;background:#e63946;color:#fff;font:700 16px inherit;font-family:inherit;cursor:pointer}
@@ -30,9 +38,12 @@ video{display:block;width:100%;max-height:78vh;background:#000;aspect-ratio:16/9
 <body>
 <div class="wrap">
  <div class="top"><a class="back" href="./">← 목록</a><h1 id="ttl">용평 웹캠</h1></div>
- <div class="stage"><video id="v" controls autoplay muted playsinline></video><div class="msg" id="msg">영상 불러오는 중…</div></div>
+ <div class="stage" id="stage"><video id="v" autoplay muted playsinline></video><div class="msg" id="msg">영상 불러오는 중…</div>
+  <div class="zl" id="zl"></div><div class="toast" id="toast" role="status"></div>
+  <div class="zui"><button id="zout" aria-label="축소">−</button><button id="zin" aria-label="확대">+</button><button id="zre" aria-label="원래 크기">1×</button><button class="fsonly" id="fcap" aria-label="캡처 저장" style="font-size:15px">캡처</button><button class="fsonly" id="fx" aria-label="전체 화면 끝내기">✕</button></div>
+ </div>
+ <p class="hint" style="margin-top:8px">두 손가락으로 벌리면 확대, 확대한 뒤 한 손가락으로 끌어 이동, 두 번 톡톡 누르면 2배 확대/원래대로.</p>
  <div class="bar"><button class="btn" id="cap">캡처 저장</button><button class="btn" id="fs">전체 화면</button><button class="btn alt" id="rl">다시 연결</button></div>
- <div class="toast" id="toast" role="status"></div>
  <p class="cap">모나용평 다른 카메라</p>
  <div class="list" id="list"></div>
 </div>
@@ -70,13 +81,58 @@ video{display:block;width:100%;max-height:78vh;background:#000;aspect-ratio:16/9
  v.addEventListener('playing',()=>show(''));
  v.addEventListener('waiting',()=>show('잠시만요…'));
  document.getElementById('rl').onclick=start;
- document.getElementById('fs').onclick=()=>{
-  const el=v;
-  if(el.requestFullscreen) el.requestFullscreen().then(()=>{try{screen.orientation.lock('landscape').catch(()=>{})}catch(e){}}).catch(()=>{});
-  else if(el.webkitEnterFullscreen) el.webkitEnterFullscreen();
+ const stage=document.getElementById('stage');
+ let S=1,X=0,Y=0;
+ const zl=document.getElementById('zl');
+ const label=()=>{zl.textContent=S.toFixed(1)+'배';zl.classList.add('on');clearTimeout(label.h);label.h=setTimeout(()=>zl.classList.remove('on'),1200)};
+ const clamp=()=>{const W=stage.clientWidth,H=stage.clientHeight;S=Math.min(8,Math.max(1,S));X=Math.min(0,Math.max(W-W*S,X));Y=Math.min(0,Math.max(H-H*S,Y))};
+ const apply=()=>{clamp();v.style.transform=`translate(${X}px,${Y}px) scale(${S})`};
+ const zoomAt=(ns,cx,cy)=>{ns=Math.min(8,Math.max(1,ns));X=cx-(cx-X)*ns/S;Y=cy-(cy-Y)*ns/S;S=ns;apply();label()};
+ const center=()=>[stage.clientWidth/2,stage.clientHeight/2];
+ document.getElementById('zin').onclick=()=>zoomAt(S*1.5,...center());
+ document.getElementById('zout').onclick=()=>zoomAt(S/1.5,...center());
+ document.getElementById('zre').onclick=()=>{S=1;X=0;Y=0;apply();label()};
+ const pts=new Map();let last=null,lastTap=0,tap=null;
+ const rel=e=>{const r=stage.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
+ const pinch=()=>{const [a,b]=[...pts.values()];return{d:Math.hypot(a[0]-b[0],a[1]-b[1]),m:[(a[0]+b[0])/2,(a[1]+b[1])/2]}};
+ stage.addEventListener('pointerdown',e=>{
+  if(e.target.closest('.zui'))return;
+  stage.setPointerCapture(e.pointerId);pts.set(e.pointerId,rel(e));
+  if(pts.size===2){last=pinch();if(tap)tap.multi=true}
+  else if(pts.size===1){const p=rel(e);tap={t:Date.now(),p,multi:false};last={p}}
+ });
+ stage.addEventListener('pointermove',e=>{
+  if(!pts.has(e.pointerId))return;
+  pts.set(e.pointerId,rel(e));
+  if(pts.size>=2){const c=pinch();if(last&&last.d){const ns=S*c.d/last.d;X+=c.m[0]-last.m[0];Y+=c.m[1]-last.m[1];zoomAt(ns,c.m[0],c.m[1])}last=c}
+  else if(pts.size===1&&last&&last.p){const p=rel(e);X+=p[0]-last.p[0];Y+=p[1]-last.p[1];last={p};apply()}
+ });
+ const up=e=>{
+  const p=pts.get(e.pointerId);pts.delete(e.pointerId);
+  if(pts.size===1){last={p:[...pts.values()][0]};return}
+  if(pts.size)return;
+  last=null;
+  if(tap&&!tap.multi&&p&&Date.now()-tap.t<300&&Math.hypot(p[0]-tap.p[0],p[1]-tap.p[1])<12){
+   const now=Date.now();
+   if(now-lastTap<350){S>1.05?(S=1,X=0,Y=0,apply(),label()):zoomAt(2,p[0],p[1]);lastTap=0}else lastTap=now;
+  }else lastTap=0;
+  tap=null;
  };
+ stage.addEventListener('pointerup',up);stage.addEventListener('pointercancel',up);
+ stage.addEventListener('wheel',e=>{e.preventDefault();const [px,py]=rel(e);zoomAt(S*(e.deltaY<0?1.15:1/1.15),px,py)},{passive:false});
+ const isFull=()=>document.fullscreenElement===stage||stage.classList.contains('full');
+ const enterFull=()=>{
+  if(stage.requestFullscreen) stage.requestFullscreen().then(()=>{try{screen.orientation.lock('landscape').catch(()=>{})}catch(e){}}).catch(()=>stage.classList.add('full'));
+  else stage.classList.add('full');
+  setTimeout(apply,300);
+ };
+ const exitFull=()=>{if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});stage.classList.remove('full');setTimeout(apply,300)};
+ document.getElementById('fs').onclick=enterFull;
+ document.getElementById('fx').onclick=exitFull;
+ document.addEventListener('fullscreenchange',()=>setTimeout(apply,200));
+ addEventListener('resize',()=>setTimeout(apply,100));
  const toast=t=>{const el=document.getElementById('toast');el.textContent=t;el.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>el.classList.remove('on'),2500)};
- document.getElementById('cap').onclick=()=>{
+ const doCap=()=>{
   if(!v.videoWidth){toast('영상이 나온 뒤에 눌러 주세요');return}
   const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;
   const g=c.getContext('2d');g.drawImage(v,0,0,c.width,c.height);
@@ -96,6 +152,8 @@ video{display:block;width:100%;max-height:78vh;background:#000;aspect-ratio:16/9
    },'image/jpeg',0.92);
   }catch(e){toast('이 브라우저에서는 캡처가 안 돼요')}
  };
+ document.getElementById('cap').onclick=doCap;
+ document.getElementById('fcap').onclick=doCap;
  start();
 }
 </script>
