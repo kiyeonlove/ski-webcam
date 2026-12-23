@@ -22,7 +22,16 @@ video{position:absolute;left:0;top:0;width:100%;height:100%;background:#000;obje
 .zl.on{opacity:1}
 .hint{padding:0 14px;color:#9fb3c8;font-size:14px}
 .msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;font-size:16px;color:#cfe0f2;pointer-events:none}
-.bar{display:flex;gap:10px;padding:12px 14px}
+.bar{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px 14px}
+#rec{background:#c1121f}
+#fs{background:#1d4670}
+#rl{background:#3a4a5c}
+#rec.on,#frec.on{background:#fff;color:#c1121f}
+.recdot{position:absolute;left:12px;top:12px;z-index:2;display:none;align-items:center;gap:8px;background:rgba(10,20,35,.75);padding:6px 12px;border-radius:999px;font-size:15px;font-weight:700}
+.recdot.on{display:flex}
+.recdot i{width:12px;height:12px;border-radius:50%;background:#ff3b3b;animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.2}}
+@media (prefers-reduced-motion:reduce){.recdot i{animation:none}}
 .btn{flex:1;min-height:48px;border:0;border-radius:12px;background:#e63946;color:#fff;font:700 16px inherit;font-family:inherit;cursor:pointer}
 .btn.alt{background:#1d4670}
 #cap{background:#2a9d8f}
@@ -39,11 +48,12 @@ video{position:absolute;left:0;top:0;width:100%;height:100%;background:#000;obje
 <div class="wrap">
  <div class="top"><a class="back" href="./">← 목록</a><h1 id="ttl">용평 웹캠</h1></div>
  <div class="stage" id="stage"><video id="v" autoplay muted playsinline></video><div class="msg" id="msg">영상 불러오는 중…</div>
-  <div class="zl" id="zl"></div><div class="toast" id="toast" role="status"></div>
-  <div class="zui"><button id="zout" aria-label="축소">−</button><button id="zin" aria-label="확대">+</button><button id="zre" aria-label="원래 크기">1×</button><button class="fsonly" id="fcap" aria-label="캡처 저장" style="font-size:15px">캡처</button><button class="fsonly" id="fx" aria-label="전체 화면 끝내기">✕</button></div>
+  <div class="zl" id="zl"></div><div class="recdot" id="recdot"><i></i><span id="rect">0:00</span></div><div class="toast" id="toast" role="status"></div>
+  <div class="zui"><button id="zout" aria-label="축소">−</button><button id="zin" aria-label="확대">+</button><button id="zre" aria-label="원래 크기">1×</button><button class="fsonly" id="fcap" aria-label="사진 캡처" style="font-size:15px">사진</button><button class="fsonly" id="frec" aria-label="동영상 녹화" style="font-size:15px">녹화</button><button class="fsonly" id="fx" aria-label="전체 화면 끝내기">✕</button></div>
  </div>
  <p class="hint" style="margin-top:8px">두 손가락으로 벌리면 확대, 확대한 뒤 한 손가락으로 끌어 이동, 두 번 톡톡 누르면 2배 확대/원래대로.</p>
- <div class="bar"><button class="btn" id="cap">캡처 저장</button><button class="btn" id="fs">전체 화면</button><button class="btn alt" id="rl">다시 연결</button></div>
+ <div class="bar"><button class="btn" id="cap">사진 캡처</button><button class="btn" id="rec">동영상 녹화</button><button class="btn" id="fs">전체 화면</button><button class="btn alt" id="rl">다시 연결</button></div>
+ <p class="hint">동영상 녹화는 최대 3분까지 되고, 멈추면 다운로드 폴더에 저장돼요.</p>
  <p class="cap">모나용평 다른 카메라</p>
  <div class="list" id="list"></div>
 </div>
@@ -152,6 +162,48 @@ video{position:absolute;left:0;top:0;width:100%;height:100%;background:#000;obje
    },'image/jpeg',0.92);
   }catch(e){toast('이 브라우저에서는 캡처가 안 돼요')}
  };
+ let mr=null,recTimer=null,recStart=0,drawId=0;
+ const MAX=180;
+ const recBtns=[document.getElementById('rec'),document.getElementById('frec')];
+ const recUI=on=>{recBtns[0].textContent=on?'녹화 멈추기':'동영상 녹화';recBtns[1].textContent=on?'멈춤':'녹화';recBtns.forEach(b=>b.classList.toggle('on',on));document.getElementById('recdot').classList.toggle('on',on)};
+ const pickType=()=>['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(t=>window.MediaRecorder&&MediaRecorder.isTypeSupported(t))||'';
+ const stopRec=()=>{if(mr&&mr.state!=='inactive')mr.stop()};
+ const startRec=()=>{
+  if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){toast('이 브라우저에서는 녹화가 안 돼요');return}
+  if(!v.videoWidth){toast('영상이 나온 뒤에 눌러 주세요');return}
+  const sc=Math.min(1,1280/v.videoWidth),c=document.createElement('canvas');
+  c.width=Math.round(v.videoWidth*sc/2)*2;c.height=Math.round(v.videoHeight*sc/2)*2;
+  const g=c.getContext('2d'),fs=Math.round(c.height/28);
+  const frame=()=>{
+   g.drawImage(v,0,0,c.width,c.height);
+   const d=new Date(),p=n=>String(n).padStart(2,'0');
+   const t='모나용평 '+name+'  '+`${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+   g.font=`bold ${fs}px sans-serif`;g.textBaseline='bottom';const w=g.measureText(t).width;
+   g.fillStyle='rgba(0,0,0,.5)';g.fillRect(0,c.height-fs*1.6,w+fs*1.2,fs*1.6);g.fillStyle='#fff';g.fillText(t,fs*.6,c.height-fs*.3);
+   drawId=requestAnimationFrame(frame);
+  };
+  frame();
+  const type=pickType(),chunks=[];
+  try{mr=new MediaRecorder(c.captureStream(25),type?{mimeType:type,videoBitsPerSecond:4000000}:{})}catch(e){cancelAnimationFrame(drawId);toast('녹화를 시작하지 못했어요');return}
+  mr.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
+  mr.onstop=()=>{
+   cancelAnimationFrame(drawId);clearInterval(recTimer);recUI(false);
+   const mt=(mr.mimeType||type||'video/webm'),ext=mt.includes('mp4')?'mp4':'webm';
+   const b=new Blob(chunks,{type:mt.split(';')[0]});mr=null;
+   if(!b.size){toast('녹화된 내용이 없어요');return}
+   const d=new Date(recStart),p=n=>String(n).padStart(2,'0');
+   const fn=`용평_${name.replace(/[\/:*?"<>|\s]+/g,'_')}_${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}.${ext}`;
+   const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=fn;document.body.appendChild(a);a.click();a.remove();
+   setTimeout(()=>URL.revokeObjectURL(a.href),20000);
+   toast('동영상 저장됨 (다운로드 폴더)');
+  };
+  mr.start(1000);recStart=Date.now();recUI(true);
+  const rt=document.getElementById('rect');rt.textContent='0:00';
+  recTimer=setInterval(()=>{const s=Math.floor((Date.now()-recStart)/1000);rt.textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0');if(s>=MAX){stopRec();toast('3분이 되어 녹화를 멈췄어요')}},500);
+ };
+ const toggleRec=()=>{mr?stopRec():startRec()};
+ recBtns.forEach(b=>b.onclick=toggleRec);
+ addEventListener('pagehide',stopRec);
  document.getElementById('cap').onclick=doCap;
  document.getElementById('fcap').onclick=doCap;
  start();
